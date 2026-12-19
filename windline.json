@@ -2,7 +2,7 @@
   "name": "windline-pi",
   "shortname": "pi",
   "displayName": "Pi",
-  "icon": { "path": "src/icon.svg", "monochrome": true },
+  "icon": "src/icon.svg",
   "entry": "src/index.ts",
   "provides": ["inference@1"],
   "want": ["secret@1"],
