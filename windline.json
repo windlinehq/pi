@@ -1,0 +1,35 @@
+{
+  "name": "windline-pi",
+  "shortname": "pi",
+  "displayName": "Pi",
+  "icon": { "path": "src/icon.svg", "monochrome": true },
+  "entry": "src/index.ts",
+  "provides": ["inference@1"],
+  "want": ["secret@1"],
+  "config": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "providers": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "object",
+          "properties": {
+            "apiKey": { "type": "string", "minLength": 1 },
+            "apiKeyEnv": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+            "apiKeySecret": { "type": "string", "pattern": "^secret:[^:]+(:[^:]+)?$" },
+            "baseURL": { "type": "string", "minLength": 1 },
+            "models": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } }
+          },
+          "oneOf": [
+            { "required": ["apiKey"] },
+            { "required": ["apiKeyEnv"] },
+            { "required": ["apiKeySecret"] }
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "additionalProperties": false
+  }
+}
