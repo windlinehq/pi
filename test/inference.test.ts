@@ -15,15 +15,19 @@ const spec = {
   inputSchema: { type: "object", properties: { value: { type: "string" } }, required: ["value"] },
 };
 
-function setup(options: { deny?: string; cancel?: boolean; edit?: Partial<InferenceRunStartEvent>; secret?: boolean; missingKey?: boolean } = {}) {
+function setup(options: {
+  deny?: string; cancel?: boolean; edit?: Partial<InferenceRunStartEvent>; secret?: boolean; missingKey?: boolean;
+  duringRunStart?: () => void;
+} = {}) {
   const fake = fauxProvider({ provider: "fixture", models: [{ id: "one", reasoning: true, input: ["text", "image"] }, { id: "two" }] });
   models.setProvider(fake.provider);
   const events: InferenceStreamEvent[] = [];
   const hooks: unknown[] = [];
   const permissions: unknown[] = [];
   const credentials = options.missingKey ? { apiKeyEnv: "PI_TEST_MISSING_272ad0" } : options.secret ? { apiKeySecret: "secret:key:local" } : { apiKey: "private-key" };
+  let configSnapshot: Record<string, unknown> = { providers: { fixture: credentials } };
   plugin.init({
-    name: "windline-pi", config: { providers: { fixture: credentials } },
+    name: "windline-pi", config: { get: () => configSnapshot },
     scopes: { providers: () => ["local"], call: async () => ({ value: "private-secret" }) },
     tokens: { verifyDelegation: (token: string, { expectedPlugin }: any) => {
       if (token !== "valid" || expectedPlugin !== "windline-pi") throw new Error("private");
@@ -35,11 +39,16 @@ function setup(options: { deny?: string; cancel?: boolean; edit?: Partial<Infere
     emit: async (ref: string, name: string, data: any, run: Function) => {
       hooks.push({ ref, name, data });
       if (options.cancel) return { cancelled: true };
+      options.duringRunStart?.();
       hooks.push(await run({ data: { ...data, ...options.edit } }));
       return { cancelled: false };
     },
   } as unknown as PluginContext);
-  return { fake, hooks, permissions, events, onEvent: (e: InferenceStreamEvent) => { events.push(e); } };
+  return {
+    fake, hooks, permissions, events,
+    setConfig: (next: Record<string, unknown>) => { configSnapshot = next; },
+    onEvent: (e: InferenceStreamEvent) => { events.push(e); },
+  };
 }
 
 afterEach(() => {
@@ -170,18 +179,43 @@ test("catalog and dispatch only use explicit Windline credentials", async () => 
   try {
     process.env.OPENAI_API_KEY = "unrelated";
     const permissions = { check: () => ({ allowed: true }) };
-    plugin.init({ config: {}, permissions } as unknown as PluginContext);
+    plugin.init({ config: { get: () => ({}) }, permissions } as unknown as PluginContext);
     expect(await scope.listModels(call)).toEqual([]);
     const { fake } = setup({ missingKey: true });
     expect((await scope.run(call, req)).error?.code).toBe("auth");
     expect(fake.state.callCount).toBe(0);
-    expect(() => plugin.init({ config: { providers: {
+    expect(() => plugin.init({ config: { get: () => ({ providers: {
       fixture: { apiKey: "key", baseURL: "http://example.com" },
-    } } } as unknown as PluginContext)).toThrow("HTTPS");
+    } }) } } as unknown as PluginContext)).toThrow("HTTPS");
   } finally {
     if (hostKey === undefined) delete process.env.OPENAI_API_KEY;
     else process.env.OPENAI_API_KEY = hostKey;
   }
+});
+
+test("committed config refreshes model discovery and new runs from stable snapshots", async () => {
+  let applyLiveConfig = false;
+  const { fake, setConfig: updateConfig } = setup({
+    duringRunStart: () => {
+      if (applyLiveConfig) updateConfig({ providers: { fixture: { apiKey: "private-key", models: ["two"] } } });
+    },
+  });
+  updateConfig({ providers: { fixture: { apiKey: "private-key", models: ["one"] } } });
+  fake.setResponses([reply("first snapshot"), reply("reloaded snapshot")]);
+  expect((await scope.listModels(call)).map(model => model.id)).toEqual(["fixture/one"]);
+
+  applyLiveConfig = true;
+  expect((await scope.run(call, req)).text).toBe("first snapshot");
+  expect((await scope.listModels(call)).map(model => model.id)).toEqual(["fixture/two"]);
+  expect((await scope.run(call, { ...req, model: "fixture/two" })).text).toBe("reloaded snapshot");
+});
+
+test("provider settings are live but stay out of editable client config", async () => {
+  const manifest = await Bun.file(new URL("../windline.json", import.meta.url)).json();
+  const providerField = manifest.config.properties.providers;
+  expect(providerField["x-windline"].live).toBe(true);
+  expect(providerField["x-windline"].editable).not.toBe(true);
+  expect(Object.keys(plugin.config ?? {})).toEqual(["validate"]);
 });
 
 test("rejects malformed schemas, attachments and native tools before invoking Pi", async () => {

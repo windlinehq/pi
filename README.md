@@ -20,7 +20,9 @@ Use Pi's built-in provider ID for each table. Select exactly one credential sour
 
 Only configured providers appear. Omit `models` to expose the provider's full bundled chat catalog. Set it to an array of upstream model IDs to restrict both discovery and execution. A custom `baseURL` must use HTTPS or loopback HTTP. Choose a trusted endpoint that implements the selected model's API because it receives the configured key and conversation.
 
-After restarting Core, check the catalog with `windline plugin pi models --json`. Listing models works offline and does not verify credentials. Select provider `windline-pi` and model `openai/gpt-5.4-mini` for the example above. This plugin supports API-key authentication. It does not import personal Pi profiles, OAuth logins, extensions, or custom model files.
+Pi reads its provider settings from a fresh config snapshot for each model listing and inference run. The `providers` field is live, so committed changes apply to model discovery and new runs; a run keeps the snapshot it started with. Pi does not mark provider settings editable, so the client config API does not return the provider map, including its credentials, endpoint settings, or model restrictions.
+
+Check the catalog with `windline plugin pi models --json`. Listing models works offline and does not verify credentials. Select provider `windline-pi` and model `openai/gpt-5.4-mini` for the example above. This plugin supports API-key authentication. It does not import personal Pi profiles, OAuth logins, extensions, or custom model files.
 
 ## Use with Agent
 
@@ -42,6 +44,8 @@ windline plugin agent session send SESSION_ID "Reply with ACK"
 ## Local development
 
 Use Bun with the sibling `../core` and `../agent` checkouts. From this directory, run the following commands.
+
+Pi links `@windline/sdk` to `../core/packages/sdk` during local development.
 
 ```sh
 (cd ../core && bun install && bun run build:sdk)

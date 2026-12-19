@@ -4,7 +4,7 @@ import {
   type InferenceScopeProvider, type InferenceStreamEvent, type PluginContext, type PluginDefinition,
 } from "@windline/sdk";
 import { PiError, publicError } from "./errors.js";
-import { apiKey, catalog, describe, PROVIDER } from "./models.js";
+import { apiKey, catalog, describe, PROVIDER, validateConfig } from "./models.js";
 import { runPi } from "./run.js";
 import { compileSchemas, readToolSpecs, validateRequest } from "./validation.js";
 
@@ -31,7 +31,7 @@ const inferenceEventSchemas = {
   },
 } as const;
 
-let state: { context: PluginContext; entries: ReturnType<typeof catalog>; shutdown: AbortController } | undefined;
+let state: { context: PluginContext; shutdown: AbortController } | undefined;
 
 function ready() {
   if (!state) throw new PiError("provider_unavailable", "Pi is unavailable.");
@@ -73,7 +73,8 @@ const inference = {
     };
   },
   async listModels(call) {
-    const { entries } = authorize(call, [inferencePermissions.modelsRead]);
+    const { context } = authorize(call, [inferencePermissions.modelsRead]);
+    const entries = catalog(context);
     return Array.from(entries, ([id, { model }]) => describe(id, model));
   },
   async run(call, req, opts = {}) {
@@ -89,8 +90,9 @@ const inference = {
     };
     try {
       signal?.throwIfAborted();
-      const { context, entries, shutdown } = authorize(call,
+      const { context, shutdown } = authorize(call,
         [inferencePermissions.run, inferencePermissions.providerRun(PROVIDER)], req?.delegation);
+      const entries = catalog(context);
       const active = signal ? AbortSignal.any([shutdown.signal, signal]) : shutdown.signal;
       signal = active;
       const specs = readToolSpecs(opts.tools);
@@ -147,11 +149,13 @@ const inference = {
 } satisfies InferenceScopeProvider;
 
 export default {
+  config: { validate: validateConfig },
   scopes: { "inference@1": inference },
   eventSchemas: inferenceEventSchemas,
   editableFields: { "inference@1:RunStart": INFERENCE_EDITABLE_FIELDS["inference@1:RunStart"] },
   init(context) {
-    state = { context, entries: catalog(context), shutdown: new AbortController() };
+    validateConfig(context.config.get());
+    state = { context, shutdown: new AbortController() };
   },
   unload() {
     state?.shutdown.abort();
@@ -162,7 +166,7 @@ export default {
       console.log("Usage: windline plugin pi models [--json]");
       return !args.length || args[0] === "--help" ? 0 : 2;
     }
-    const list = Array.from(ready().entries, ([id, { model }]) => describe(id, model));
+    const list = Array.from(catalog(ready().context), ([id, { model }]) => describe(id, model));
     console.log(args[1] ? JSON.stringify(list) : list.map(m => m.id).join("\n"));
     return 0;
   },

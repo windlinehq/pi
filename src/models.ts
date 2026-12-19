@@ -1,6 +1,6 @@
 import { getSupportedThinkingLevels, type Api, type Model } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
-import { REASONING_EFFORTS, type ModelInfo, type PluginContext, type ReasoningEffort } from "@windline/sdk";
+import { REASONING_EFFORTS, type ConfigRecord, type ModelInfo, type PluginContext, type ReasoningEffort } from "@windline/sdk";
 import { PiError } from "./errors.js";
 
 export const PROVIDER = "windline-pi";
@@ -28,9 +28,9 @@ function endpoint(value: string): string {
   return url.href.replace(/\/$/, "");
 }
 
-export function catalog(context: PluginContext) {
+function catalogFromConfig(values: ConfigRecord) {
   const entries = new Map<string, { model: PiModel; config: ProviderConfig }>();
-  const providers = context.config.providers as Record<string, ProviderConfig> | undefined;
+  const providers = values.providers as Record<string, ProviderConfig> | undefined;
   for (const [id, config] of Object.entries(providers ?? {})) {
     if (!models.getProvider(id)?.auth.apiKey) throw new Error(`Pi requires a built-in API key provider. Check provider ${id}.`);
     const baseUrl = config.baseURL && endpoint(config.baseURL);
@@ -43,6 +43,14 @@ export function catalog(context: PluginContext) {
     }
   }
   return entries;
+}
+
+export function catalog(context: PluginContext) {
+  return catalogFromConfig(context.config.get());
+}
+
+export function validateConfig(config: ConfigRecord): void {
+  catalogFromConfig(config);
 }
 
 function efforts(model: PiModel) {

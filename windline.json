@@ -11,6 +11,9 @@
     "type": "object",
     "properties": {
       "providers": {
+        "title": "Pi providers",
+        "description": "Built-in providers available to Windline inference callers.",
+        "x-windline": { "live": true },
         "type": "object",
         "additionalProperties": {
           "type": "object",
