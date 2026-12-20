@@ -6,6 +6,7 @@ import {
 import { PiError, publicError } from "./errors.js";
 import { apiKey, catalog, describe, PROVIDER, resolveConfiguredModel, validateConfig } from "./models.js";
 import { runPi } from "./run.js";
+import { runPiCli } from "./cli.js";
 import { compileSchemas, readToolSpecs, validateEditableFields, validateRequest } from "./validation.js";
 
 const inferenceEventSchemas = {
@@ -161,13 +162,7 @@ export default {
     state?.shutdown.abort();
     state = undefined;
   },
-  run({ args }) {
-    if (args[0] !== "models" || args.length > 2 || (args[1] && args[1] !== "--json")) {
-      console.log("Usage: windline plugin pi models [--json]");
-      return !args.length || args[0] === "--help" ? 0 : 2;
-    }
-    const list = Array.from(catalog(ready().context), ([id, { model }]) => describe(id, model));
-    console.log(args[1] ? JSON.stringify(list) : list.map(m => m.id).join("\n"));
-    return 0;
+  run({ args, cli }) {
+    return runPiCli(ready().context, args, cli);
   },
 } satisfies PluginDefinition;
