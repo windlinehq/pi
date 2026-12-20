@@ -45,6 +45,43 @@ function catalogFromConfig(values: ConfigRecord) {
   return entries;
 }
 
+export function resolveConfiguredModel(
+  values: ConfigRecord,
+  modelId: string,
+): { model: PiModel; config: ProviderConfig } | undefined {
+  const providers = values.providers as Record<string, ProviderConfig> | undefined;
+  if (!providers) return undefined;
+  const slash = modelId.indexOf("/");
+  let providerId: string | undefined;
+  let name: string | undefined;
+  if (slash > 0 && Object.hasOwn(providers, modelId.slice(0, slash))) {
+    providerId = modelId.slice(0, slash);
+    name = modelId.slice(slash + 1);
+  } else {
+    for (const id of Object.keys(providers)) {
+      if (modelId.startsWith(`${id}/`)) {
+        providerId = id;
+        name = modelId.slice(id.length + 1);
+        break;
+      }
+    }
+  }
+  if (!providerId || !name) return undefined;
+  const config = providers[providerId];
+  if (!config) return undefined;
+  if (!models.getProvider(providerId)?.auth.apiKey) {
+    throw new Error(`Pi requires a built-in API key provider. Check provider ${providerId}.`);
+  }
+  const baseUrl = config.baseURL && endpoint(config.baseURL);
+  if (config.models !== undefined && !config.models.includes(name)) return undefined;
+  const model = models.getModel(providerId, name);
+  if (!model) {
+    if (config.models !== undefined) throw new Error(`Unknown Pi model ${providerId}/${name}.`);
+    return undefined;
+  }
+  return { model: baseUrl ? { ...model, baseUrl } : model, config };
+}
+
 export function catalog(context: PluginContext) {
   return catalogFromConfig(context.config.get());
 }

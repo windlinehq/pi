@@ -4,9 +4,9 @@ import {
   type InferenceScopeProvider, type InferenceStreamEvent, type PluginContext, type PluginDefinition,
 } from "@windline/sdk";
 import { PiError, publicError } from "./errors.js";
-import { apiKey, catalog, describe, PROVIDER, validateConfig } from "./models.js";
+import { apiKey, catalog, describe, PROVIDER, resolveConfiguredModel, validateConfig } from "./models.js";
 import { runPi } from "./run.js";
-import { compileSchemas, readToolSpecs, validateRequest } from "./validation.js";
+import { compileSchemas, readToolSpecs, validateEditableFields, validateRequest } from "./validation.js";
 
 const inferenceEventSchemas = {
   "inference@1:RunStart": {
@@ -92,7 +92,7 @@ const inference = {
       signal?.throwIfAborted();
       const { context, shutdown } = authorize(call,
         [inferencePermissions.run, inferencePermissions.providerRun(PROVIDER)], req?.delegation);
-      const entries = catalog(context);
+      const configSnapshot = context.config.get();
       const active = signal ? AbortSignal.any([shutdown.signal, signal]) : shutdown.signal;
       signal = active;
       const specs = readToolSpecs(opts.tools);
@@ -114,9 +114,9 @@ const inference = {
         try {
           active.throwIfAborted();
           const { model, effort, fast, maxOutputTokens } = data;
+          validateEditableFields({ model, effort, fast, maxOutputTokens });
           const effective = { ...req, model, effort, fast, maxOutputTokens };
-          validateRequest(effective, opts, specs);
-          const selected = entries.get(model);
+          const selected = resolveConfiguredModel(configSnapshot, model);
           if (!selected) throw new PiError("model_not_found", "This model is not configured for Pi.");
           if (fast) throw new PiError("invalid_request", "Pi does not support fast mode.");
           const key = await apiKey(context, selected.config, active);

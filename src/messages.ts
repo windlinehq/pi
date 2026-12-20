@@ -2,7 +2,9 @@ import type { AssistantMessage, ImageContent, JsonObject, Message, TextContent, 
 import type { InferenceRunOptions, InferenceRunRequest, ToolResultPart } from "@windline/sdk";
 import { PiError } from "./errors.js";
 import type { PiModel } from "./models.js";
-import { isBase64, isObject } from "./validation.js";
+import { base64ByteLength, isBase64, isObject } from "./validation.js";
+
+const utf8FatalDecoder = new TextDecoder("utf8", { fatal: true });
 
 const emptyUsage: Usage = {
   input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
@@ -27,7 +29,7 @@ function attachment(data: string, mimeType: string, name: string, model: PiModel
   }
   if (/^(text\/|application\/(json|xml|yaml)$)/.test(mimeType)) {
     try {
-      const content = new TextDecoder("utf8", { fatal: true }).decode(Buffer.from(data, "base64"));
+      const content = utf8FatalDecoder.decode(Buffer.from(data, "base64"));
       return text(`Attached file ${JSON.stringify(name)}\n${content}`);
     } catch { /* Report the same error as other binary inputs. */ }
   }
@@ -38,6 +40,31 @@ export async function transcript(req: InferenceRunRequest, opts: InferenceRunOpt
   const messages: Message[] = [];
   const instructions = [req.systemPrompt];
   const entries = req.handoff?.entries ?? req.messages!;
+  type AttachmentData = Awaited<ReturnType<NonNullable<InferenceRunOptions["attachments"]>["read"]>>;
+  type ReadOutcome = { ok: true; value: AttachmentData } | { ok: false; error: unknown };
+  const pendingReads: Promise<ReadOutcome>[] = [];
+  if (req.handoff) {
+    signal.throwIfAborted();
+    let inCurrent = false;
+    for (const entry of entries) {
+      if (entry.id === req.handoff.input?.fromEntryId) inCurrent = true;
+      if (!inCurrent) continue;
+      for (const part of entry.parts) {
+        if (part.type !== "attachment_ref") continue;
+        let pending: Promise<ReadOutcome>;
+        try {
+          pending = Promise.resolve(opts.attachments!.read(part.attachmentId, signal)).then(
+            (value): ReadOutcome => ({ ok: true, value }),
+            (error): ReadOutcome => ({ ok: false, error }),
+          );
+        } catch (error) {
+          pending = Promise.resolve<ReadOutcome>({ ok: false, error });
+        }
+        pendingReads.push(pending);
+      }
+    }
+  }
+  let readIndex = 0;
   let current = !req.handoff;
   for (const entry of entries) {
     signal.throwIfAborted();
@@ -65,8 +92,11 @@ export async function transcript(req: InferenceRunRequest, opts: InferenceRunOpt
             content.push(text(`[Earlier attachment: ${part.name ?? part.mimeType}]`));
             break;
           }
-          const file = await opts.attachments!.read(part.attachmentId, signal);
-          if (!isBase64(file?.data) || file.mimeType !== part.mimeType || Buffer.byteLength(file.data, "base64") !== part.sizeBytes) {
+          const outcome = await pendingReads[readIndex++]!;
+          signal.throwIfAborted();
+          if (!outcome.ok) throw outcome.error;
+          const file = outcome.value;
+          if (!isBase64(file?.data) || file.mimeType !== part.mimeType || base64ByteLength(file.data) !== part.sizeBytes) {
             throw new PiError("invalid_request", "Resolved attachment does not match the handoff.");
           }
           content.push(attachment(file.data, file.mimeType, part.name ?? "file", model));

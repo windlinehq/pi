@@ -11,7 +11,16 @@ import { PiError } from "./errors.js";
 
 const ROLES = new Set<InferenceMessageRole>(["user", "assistant", "system", "tool"]);
 const MIME_TYPE = /^[\w.+-]+\/[\w.+-]+$/;
-const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+const BASE64_CHAR = new Uint8Array(128);
+for (let c = 65; c <= 90; c++) BASE64_CHAR[c] = 1; // A-Z
+for (let c = 97; c <= 122; c++) BASE64_CHAR[c] = 1; // a-z
+for (let c = 48; c <= 57; c++) BASE64_CHAR[c] = 1; // 0-9
+BASE64_CHAR[43] = 1; // +
+BASE64_CHAR[47] = 1; // /
+
+const sharedAjv = new Ajv2020({ strict: false, validateFormats: false, addUsedSchema: false });
+const MAX_SCHEMA_CACHE_ENTRIES = 512;
+const schemaValidatorCache = new Map<string, (candidate: unknown) => boolean>();
 
 function invalidRequest(): never {
   throw new PiError("invalid_request", "The inference request is malformed.");
@@ -26,7 +35,28 @@ function isString(value: unknown): value is string {
 }
 
 export function isBase64(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0 && BASE64.test(value);
+  if (typeof value !== "string") return false;
+  const len = value.length;
+  if (len === 0 || (len & 3) !== 0) return false;
+  let end = len;
+  if (value.charCodeAt(len - 1) === 61) {
+    end = len - 1;
+    if (value.charCodeAt(len - 2) === 61) end = len - 2;
+  }
+  for (let i = 0; i < end; i++) {
+    const code = value.charCodeAt(i);
+    if (code >= 128 || BASE64_CHAR[code] !== 1) return false;
+  }
+  return true;
+}
+
+export function base64ByteLength(value: string): number {
+  const len = value.length;
+  let padding = 0;
+  if (len > 0 && value.charCodeAt(len - 1) === 61) {
+    padding = value.charCodeAt(len - 2) === 61 ? 2 : 1;
+  }
+  return (len / 4) * 3 - padding;
 }
 
 function isMimeType(value: unknown): value is string {
@@ -240,6 +270,18 @@ export function validateRequest(
   if (value.outputSchema !== undefined && !isObject(value.outputSchema)) invalidRequest();
 }
 
+export function validateEditableFields(value: {
+  model?: unknown;
+  effort?: unknown;
+  fast?: unknown;
+  maxOutputTokens?: unknown;
+}): void {
+  if (!isString(value.model) || !value.model.trim()) invalidRequest();
+  if (value.effort !== undefined && !EFFORTS.includes(value.effort as (typeof EFFORTS)[number])) invalidRequest();
+  if (value.maxOutputTokens !== undefined && (!Number.isSafeInteger(value.maxOutputTokens) || (value.maxOutputTokens as number) < 1)) invalidRequest();
+  if (value.fast !== undefined && typeof value.fast !== "boolean") invalidRequest();
+}
+
 export function validateToolResult(result: unknown): asserts result is ToolResult {
   if (!isObject(result) || !Array.isArray(result.content)) invalidRequest();
   for (const part of result.content) validateToolResultPart(part);
@@ -248,21 +290,43 @@ export function validateToolResult(result: unknown): asserts result is ToolResul
   if (result.errorCode !== undefined && (!isString(result.errorCode) || !Object.hasOwn(TOOL_ERROR_CODES, result.errorCode))) invalidRequest();
 }
 
-// Create one schema registry per run. Independent tools can reuse the same $id.
-export function compileSchemas(specs: InferenceToolSpec[], output?: Record<string, unknown>) {
-  const ajv = new Ajv2020({ strict: false, validateFormats: false, addUsedSchema: false });
-  function compile(schema: Record<string, unknown>): (candidate: unknown) => boolean {
-    try {
-      const validator = ajv.compile(schema);
-      if ("$async" in validator) invalidRequest();
-      return validator;
-    } catch {
-      throw new PiError("invalid_request", "The supplied JSON Schema 2020-12 document is invalid.");
+function compileSchema(schema: Record<string, unknown>): (candidate: unknown) => boolean {
+  let key: string | undefined;
+  try {
+    key = JSON.stringify(schema);
+  } catch {
+    key = undefined;
+  }
+  if (key !== undefined) {
+    const cached = schemaValidatorCache.get(key);
+    if (cached !== undefined) {
+      schemaValidatorCache.delete(key);
+      schemaValidatorCache.set(key, cached);
+      return cached;
     }
   }
+  const isolated = key === undefined || key.includes('"$id"') || key.includes('"$dynamicAnchor"');
+  const ajv = isolated ? new Ajv2020({ strict: false, validateFormats: false, addUsedSchema: false }) : sharedAjv;
+  try {
+    const validator = ajv.compile(schema);
+    if ("$async" in validator) invalidRequest();
+    if (key !== undefined) {
+      if (schemaValidatorCache.size >= MAX_SCHEMA_CACHE_ENTRIES) {
+        const oldest = schemaValidatorCache.keys().next().value;
+        if (oldest !== undefined) schemaValidatorCache.delete(oldest);
+      }
+      schemaValidatorCache.set(key, validator);
+    }
+    return validator;
+  } catch {
+    throw new PiError("invalid_request", "The supplied JSON Schema 2020-12 document is invalid.");
+  }
+}
+
+export function compileSchemas(specs: InferenceToolSpec[], output?: Record<string, unknown>) {
   return {
-    tools: specs.map(spec => ({ ...spec, validate: compile(spec.inputSchema) })),
-    output: output && compile(output),
+    tools: specs.map(spec => ({ ...spec, validate: compileSchema(spec.inputSchema) })),
+    output: output && compileSchema(output),
   };
 }
 
