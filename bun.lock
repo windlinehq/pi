@@ -7,7 +7,7 @@
       "dependencies": {
         "@earendil-works/pi-agent-core": "1.10.0",
         "@earendil-works/pi-ai": "1.10.0",
-        "@windline/sdk": "link:../core/packages/sdk",
+        "@windline/sdk": "0.5.1",
         "ajv": "8.20.0",
       },
       "devDependencies": {
@@ -111,7 +111,7 @@
 
     "@windline/core": ["@windline/core@link:../core", { "bin": { "windline": "./bin/windline.ts" } }],
 
-    "@windline/sdk": ["@windline/sdk@link:../core/packages/sdk", {}],
+    "@windline/sdk": ["@windline/sdk@0.5.1", "", {}, "sha512-yTMGW1adE8+M0BpdbhfdgFt+f+a+wKA+u4dj1XQxNaK1C3YpCN3hdmPe+YoXnymiY+3KL3ZLsWAlWhD13yJxrQ=="],
 
     "agent-base": ["agent-base@9.0.0", "", {}, "sha512-TQf59BsZnytt8GdJKLPfUZ54g/iaUL2OWDSFCCvMOhsHduDQxO8xC4PNeyIkVcA5KwL2phPSv0douC0fgWzmnA=="],
 
