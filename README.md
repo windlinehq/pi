@@ -45,7 +45,7 @@ windline plugin agent session send SESSION_ID "Reply with ACK"
 
 Use Bun with the sibling `../core` and `../agent` checkouts. From this directory, run the following commands.
 
-Pi uses the published `@windline/sdk` package at version 0.5.1.
+Pi uses the published `@windline/sdk` package at version 0.6.0.
 
 ```sh
 (cd ../core && bun install && bun run build:sdk)
