@@ -4,6 +4,10 @@
 
 ## Configure a model
 
+Run `windline plugin pi setup` from a local terminal to select a bundled provider, point it at an environment variable or Windline secret, and choose which models it exposes. Setup asks before saving. Run it again to update the configuration or check if a credential is available locally. Use `windline plugin pi models --json` to verify the catalog.
+
+Saving from setup requires Core with local setup config support. If another provider still uses a literal key, edit the new reference directly in `config.toml` or switch the other provider to a reference first. Set custom endpoints in `config.toml`.
+
 Add a provider to `$WINDLINE_HOME/config.toml` and make the named environment variable available to the process running Core.
 
 ```toml

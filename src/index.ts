@@ -162,7 +162,7 @@ export default {
     state?.shutdown.abort();
     state = undefined;
   },
-  run({ args, cli }) {
-    return runPiCli(ready().context, args, cli);
+  run(invocation) {
+    return runPiCli(ready().context, invocation.args, invocation.cli, invocation);
   },
 } satisfies PluginDefinition;

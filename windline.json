@@ -6,6 +6,7 @@
   "entry": "src/index.ts",
   "provides": ["inference@1"],
   "want": ["secret@1"],
+  "permissions": ["config.plugins.windline-pi.read", "config.plugins.windline-pi.write"],
   "config": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -13,7 +14,7 @@
       "providers": {
         "title": "Pi providers",
         "description": "Built-in providers available to Windline inference callers.",
-        "x-windline": { "live": true },
+        "x-windline": { "live": true, "setup": true },
         "type": "object",
         "additionalProperties": {
           "type": "object",
